@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="gu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>રાજા ચિકન ખાતું</title>
+<style>
+body{margin:0;background:#fff;color:#211512;font:18px system-ui,sans-serif}
+header{background:#9b1c1c;color:#fff;padding:16px}
+h1{margin:0;font-size:22px}
+#total{font-size:30px;font-weight:700}
+main{padding:12px;max-width:560px;margin:auto}
+input,button{font:inherit;padding:12px;border-radius:8px;border:1px solid #d8c8c3;background:#fff;color:#211512;box-sizing:border-box}
+input{width:100%;margin-bottom:8px}
+button.main{background:#9b1c1c;color:#fff}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px;border-bottom:1px solid #e6d9d5}
+.two{display:flex;gap:8px}.two button{flex:1}
+.due{color:#b42318}.ok{color:#146c43}
+#msg{padding:8px 16px}
+</style>
+</head>
+<body>
+<header><h1>રાજા ચિકન, ગારિયાધાર</h1><div>કુલ બાકી</div><div id="total">₹0</div></header>
+<div id="msg" role="status">ખાતું ખૂલે છે…</div>
+<main>
+<section id="login" hidden>
+  <input id="email" type="email" placeholder="ઇમેઇલ">
+  <input id="pass" type="password" placeholder="પાસવર્ડ">
+  <button class="main" id="enter">લૉગિન કરો</button>
+</section>
+<section id="list" hidden>
+  <input id="name" placeholder="ગ્રાહકનું નામ">
+  <input id="phone" type="tel" placeholder="મોબાઇલ નંબર">
+  <button class="main" id="add">ગ્રાહક ઉમેરો</button>
+  <input id="find" placeholder="ગ્રાહક શોધો" style="margin-top:16px">
+  <div id="rows"></div>
+</section>
+<section id="one" hidden>
+  <button id="back">પાછા જાઓ</button>
+  <h2 id="who"></h2>
+  <input id="amt" type="number" inputmode="numeric" placeholder="રકમ ₹">
+  <div class="two"><button class="main" id="udhar">ઉધાર આપ્યું</button><button id="jama">જમા લીધું</button></div>
+  <div id="hist"></div>
+  <button id="del" style="margin-top:32px;width:100%">ગ્રાહક કાઢી નાખો</button>
+</section>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {initializeFirestore,persistentLocalCache,collection,doc,setDoc,updateDoc,onSnapshot,deleteDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app=initializeApp({
+  apiKey:"AIzaSyCUuaWxDYTLPq_4th-8I6o-UveaOniQG04",
+  authDomain:"raja-chicken-app.firebaseapp.com",
+  projectId:"raja-chicken-app",
+  storageBucket:"raja-chicken-app.firebasestorage.app",
+  messagingSenderId:"71642474804",
+  appId:"1:71642474804:web:7daaac03630ddd34025d61"
+});
+const auth=getAuth(app);
+const db=initializeFirestore(app,{localCache:persistentLocalCache()});
+const $=id=>document.getElementById(id);
+const say=t=>$('msg').textContent=t;
+let col,all=[],open=null,stop=null;
+const bal=c=>Object.values(c.t||{}).reduce((s,e)=>s+e[0],0);
+// ઇન્ટરનેટ વગર પણ સાચવાય, એટલે રાહ નથી જોતા
+const save=p=>p.catch(()=>say('સાચવાયું નહીં. Firebase ના Rules તપાસો.'));
+
+function row(left,right,cls){
+  const d=document.createElement('div');d.className='row';
+  const a=document.createElement('span'),b=document.createElement('span');
+  a.textContent=left;b.textContent=right;b.className=cls;d.append(a,b);
+  return d;
+}
+function draw(){
+  $('total').textContent='₹'+all.reduce((s,c)=>s+bal(c),0);
+  const q=$('find').value.trim();
+  $('rows').replaceChildren(...all.filter(c=>(c.n+c.p).includes(q)).map(c=>{
+    const r=row(c.n,'₹'+bal(c),bal(c)>0?'due':'ok');
+    r.onclick=()=>{open=c.id;$('del').textContent='ગ્રાહક કાઢી નાખો';say('');draw()};
+    return r;
+  }));
+  const c=all.find(x=>x.id===open);
+  $('list').hidden=!!c;$('one').hidden=!c;
+  if(!c)return;
+  $('who').textContent=c.n+' '+c.p+' : બાકી ₹'+bal(c);
+  $('hist').replaceChildren(...Object.entries(c.t||{}).filter(([,e])=>e[0]).sort((a,b)=>b[1][1]-a[1][1]).map(([k,e])=>{
+    const r=row((e[0]>0?'ઉધાર ':'જમા ')+new Date(e[1]).toLocaleDateString('en-IN'),'₹'+Math.abs(e[0]),e[0]>0?'due':'ok');
+    const x=document.createElement('button');x.textContent='કાઢો';
+    x.onclick=()=>{
+      if(x.textContent==='કાઢો'){x.textContent='પાકું કાઢો';return}
+      save(updateDoc(doc(col,c.id),{['t.'+k]:[0,e[1]]}));
+    };
+    r.append(x);return r;
+  }));
+}
+onAuthStateChanged(auth,user=>{
+  if(stop)stop();
+  $('login').hidden=!!user;
+  if(!user){$('list').hidden=$('one').hidden=true;say('');return}
+  col=collection(db,'shops',user.uid,'customers');
+  stop=onSnapshot(col,{includeMetadataChanges:true},s=>{
+    all=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.n.localeCompare(b.n,'gu'));
+    say(s.metadata.hasPendingWrites?'ફોનમાં સાચવ્યું, ઇન્ટરનેટ આવશે ત્યારે મોકલાશે':'');
+    draw();
+  },()=>say('ડેટા ખૂલ્યો નહીં. Firestore અને Rules તપાસો.'));
+});
+$('enter').onclick=()=>{
+  say('લૉગિન થાય છે…');
+  signInWithEmailAndPassword(auth,$('email').value.trim(),$('pass').value)
+    .catch(()=>say('લૉગિન થયું નહીં. ઇમેઇલ, પાસવર્ડ અને ઇન્ટરનેટ તપાસો.'));
+};
+$('add').onclick=()=>{
+  const n=$('name').value.trim();
+  if(!n){say('ગ્રાહકનું નામ લખો');return}
+  save(setDoc(doc(col),{n,p:$('phone').value.trim(),t:{}}));
+  $('name').value=$('phone').value='';
+};
+function entry(sign){
+  const v=Math.round(+$('amt').value);
+  if(!(v>0)){say('રકમ લખો');return}
+  const k='e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  save(updateDoc(doc(col,open),{['t.'+k]:[sign*v,Date.now()]}));
+  $('amt').value='';
+}
+$('udhar').onclick=()=>entry(1);
+$('jama').onclick=()=>entry(-1);
+$('del').onclick=()=>{
+  const c=all.find(x=>x.id===open);
+  if(!c)return;
+  if(bal(c)!==0){say('હિસાબ બાકી છે. બાકી ₹0 થાય પછી જ ગ્રાહક કાઢી શકાય.');$('msg').scrollIntoView();return}
+  if($('del').textContent!=='હા, પાકું કાઢો'){$('del').textContent='હા, પાકું કાઢો';return}
+  save(deleteDoc(doc(col,c.id)));
+  open=null;draw();
+};
+$('find').oninput=draw;
+$('back').onclick=()=>{open=null;draw()};
+</script>
+</body>
+</html>
